@@ -515,50 +515,243 @@ def parse_aircraft(ac_list):
     return parsed
 
 
-def fetch_weather():
+def shorten_nws_cond(raw):
+    s = ascii_clean(raw or "", 64)
+    if not s:
+        return "Clear"
+    # If two-part forecast ("A then B"), prioritize precipitation/storm clause, else first clause
+    if " then " in s:
+        parts = [p.strip() for p in s.split(" then ") if p.strip()]
+        chosen = parts[0]
+        for p in parts:
+            pl = p.lower()
+            if any(k in pl for k in ("thunder", "snow", "sleet", "rain", "shower", "drizzle", "flurr")):
+                chosen = p
+                break
+        s = chosen
+    sl = s.lower()
+    if "thunder" in sl or "t-storm" in sl:
+        return "Thunderstorm"
+    if "blizzard" in sl:
+        return "Blizzard"
+    if "sleet" in sl or "freezing" in sl:
+        return "Freezing Mix"
+    if "snow" in sl or "flurr" in sl:
+        return "Snow Showers" if ("shower" in sl or "chance" in sl or "flurr" in sl) else "Snow"
+    if "rain" in sl or "shower" in sl or "drizzle" in sl:
+        if "slight" in sl or "chance" in sl or "isolated" in sl:
+            return "Chance Rain"
+        return "Rain Showers" if "shower" in sl else ("Light Rain" if ("light" in sl or "drizzle" in sl) else "Rain")
+    if "fog" in sl:
+        return "Foggy"
+    if "haze" in sl or "smoke" in sl:
+        return "Hazy"
+    if "mostly sunny" in sl:
+        return "Mostly Sunny"
+    if "partly sunny" in sl:
+        return "Partly Sunny"
+    if "sunny" in sl:
+        return "Sunny"
+    if "mostly clear" in sl:
+        return "Mostly Clear"
+    if "clear" in sl:
+        return "Clear Skies"
+    if "partly cloudy" in sl:
+        return "Partly Cloudy"
+    if "mostly cloudy" in sl:
+        return "Mostly Cloudy"
+    if "cloudy" in sl or "overcast" in sl:
+        return "Overcast"
+    return s[:20]
+
+
+def eff_cloud_desc(eff, is_day=True):
+    if eff < 20.0:
+        return "Sunny" if is_day else "Clear Skies"
+    if eff < 45.0:
+        return "Mostly Sunny" if is_day else "Mostly Clear"
+    if eff < 70.0:
+        return "Partly Sunny" if is_day else "Partly Cloudy"
+    if eff < 88.0:
+        return "Mostly Cloudy"
+    return "Overcast"
+
+
+def fetch_weather_nws():
+    host = "api" + DOT + "weather" + DOT + "gov"
+    nws_ua = "ChumbyWeather/1.0 (denver-co)"
+    raw_fc = curl_get("https://" + host + "/gridpoints/BOU/66,90/forecast", timeout=8, ua=nws_ua)
+    raw_hr = curl_get("https://" + host + "/gridpoints/BOU/66,90/forecast/hourly", timeout=8, ua=nws_ua)
+    if not raw_fc or not raw_hr:
+        return False
+    try:
+        j_fc = json.loads(raw_fc.decode("utf-8", "ignore"))
+        j_hr = json.loads(raw_hr.decode("utf-8", "ignore"))
+    except Exception:
+        return False
+
+    fc_periods = (j_fc.get("properties") or {}).get("periods") if isinstance(j_fc, dict) else None
+    hr_periods = (j_hr.get("properties") or {}).get("periods") if isinstance(j_hr, dict) else None
+    if not fc_periods or not hr_periods:
+        return False
+
+    cur = hr_periods[0]
+    cur_temp = cur.get("temperature")
+    if cur_temp is None:
+        return False
+
+    weather_state["temp"] = str(int(round(float(cur_temp))))
+    weather_state["cond"] = shorten_nws_cond(cur.get("shortForecast"))
+    weather_state["isday"] = "1" if cur.get("isDaytime", True) else "0"
+
+    w_raw = ascii_clean(cur.get("windSpeed") or "", 24)
+    w_nums = [int(tok) for tok in w_raw.split() if tok.isdigit()]
+    weather_state["wind"] = "{} mph".format(max(w_nums) if w_nums else 0)
+
+    hum_obj = cur.get("relativeHumidity")
+    hum_val = hum_obj.get("value") if isinstance(hum_obj, dict) else None
+    if hum_val is not None:
+        weather_state["hum"] = "{}%".format(int(round(float(hum_val))))
+
+    # Group NWS 7-day forecast periods by calendar date (YYYY-MM-DD)
+    by_date = {}
+    date_order = []
+    for p in fc_periods:
+        st = str(p.get("startTime") or "")
+        if len(st) < 10:
+            continue
+        dkey = st[:10]
+        if dkey not in by_date:
+            by_date[dkey] = {"hi": None, "lo": None, "day_cond": None, "night_cond": None}
+            date_order.append(dkey)
+        tval = p.get("temperature")
+        if p.get("isDaytime"):
+            if by_date[dkey]["hi"] is None and tval is not None:
+                by_date[dkey]["hi"] = int(round(float(tval)))
+            if by_date[dkey]["day_cond"] is None:
+                by_date[dkey]["day_cond"] = shorten_nws_cond(p.get("shortForecast"))
+        else:
+            if by_date[dkey]["lo"] is None and tval is not None:
+                by_date[dkey]["lo"] = int(round(float(tval)))
+            if by_date[dkey]["night_cond"] is None:
+                by_date[dkey]["night_cond"] = shorten_nws_cond(p.get("shortForecast"))
+
+    if date_order:
+        today = by_date[date_order[0]]
+        hi0 = today["hi"] if today["hi"] is not None else int(round(float(cur_temp)))
+        lo0 = today["lo"] if today["lo"] is not None else hi0
+        if lo0 > hi0:
+            lo0 = min(hi0, int(round(float(cur_temp))))
+        weather_state["hilo"] = "H:{}F  L:{}F".format(hi0, lo0)
+
+        wdays = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+        fc_days = []
+        for dkey in date_order[1:4]:
+            info = by_date[dkey]
+            try:
+                tm = time.strptime(dkey, "%Y-%m-%d")
+                d_lbl = wdays[tm.tm_wday]
+            except Exception:
+                d_lbl = dkey[5:]
+            hi_d = info["hi"] if info["hi"] is not None else (info["lo"] if info["lo"] is not None else hi0)
+            lo_d = info["lo"] if info["lo"] is not None else hi_d
+            fc_days.append({
+                "d": d_lbl,
+                "hi": str(hi_d),
+                "lo": str(lo_d),
+                "cond": info["day_cond"] or info["night_cond"] or "Clear",
+            })
+        weather_state["days"] = fc_days
+    return True
+
+
+def fetch_weather_openmeteo():
     host = "api" + DOT + "open-meteo" + DOT + "com"
     path = (
         "/v1/forecast?latitude={}&longitude={}"
-        "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,is_day"
+        "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,is_day,cloud_cover_low,cloud_cover_mid,cloud_cover_high"
         "&daily=weather_code,temperature_2m_max,temperature_2m_min"
-        "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FDenver"
+        "&hourly=weather_code,cloud_cover_low,cloud_cover_mid,cloud_cover_high"
+        "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FDenver&forecast_days=4"
     ).format(HOME_LAT, HOME_LON)
     j = https_get_json(host, path, timeout=8)
     cur = j.get("current") if isinstance(j, dict) else None
     daily = j.get("daily") if isinstance(j, dict) else None
+    hourly = j.get("hourly") if isinstance(j, dict) else None
     if isinstance(cur, dict) and "temperature_2m" in cur:
         code = int(cur.get("weather_code", 0))
+        is_day = (int(cur.get("is_day", 1)) != 0)
         hi_arr = daily.get("temperature_2m_max") if isinstance(daily, dict) else None
         lo_arr = daily.get("temperature_2m_min") if isinstance(daily, dict) else None
         dc_arr = daily.get("weather_code") if isinstance(daily, dict) else None
         dt_arr = daily.get("time") if isinstance(daily, dict) else None
         weather_state["temp"] = str(int(round(cur["temperature_2m"])))
-        weather_state["cond"] = WMO_DESC.get(code, "Clear")
+        if code <= 3:
+            c_lo = float(cur.get("cloud_cover_low", 0) or 0)
+            c_mi = float(cur.get("cloud_cover_mid", 0) or 0)
+            c_hi = float(cur.get("cloud_cover_high", 0) or 0)
+            weather_state["cond"] = eff_cloud_desc(max(c_lo, c_mi * 0.75, c_hi * 0.35), is_day)
+        else:
+            weather_state["cond"] = WMO_DESC.get(code, "Clear")
         if hi_arr and lo_arr:
             weather_state["hilo"] = "H:{}F  L:{}F".format(int(round(hi_arr[0])), int(round(lo_arr[0])))
         weather_state["wind"] = "{} mph".format(int(round(cur.get("wind_speed_10m", 0))))
         weather_state["hum"] = "{}%".format(int(round(cur.get("relative_humidity_2m", 0))))
-        weather_state["isday"] = str(int(cur.get("is_day", 1)))
+        weather_state["isday"] = "1" if is_day else "0"
+
+        h_time = hourly.get("time") if isinstance(hourly, dict) else None
+        h_wmo = hourly.get("weather_code") if isinstance(hourly, dict) else None
+        h_lo = hourly.get("cloud_cover_low") if isinstance(hourly, dict) else None
+        h_mi = hourly.get("cloud_cover_mid") if isinstance(hourly, dict) else None
+        h_hi = hourly.get("cloud_cover_high") if isinstance(hourly, dict) else None
 
         wdays = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
         fc_days = []
         if dt_arr and hi_arr and lo_arr:
             for idx in range(1, min(4, len(dt_arr), len(hi_arr), len(lo_arr))):
+                dstr = str(dt_arr[idx])
                 try:
-                    tm = time.strptime(str(dt_arr[idx]), "%Y-%m-%d")
+                    tm = time.strptime(dstr, "%Y-%m-%d")
                     d_lbl = wdays[tm.tm_wday]
                 except Exception:
                     d_lbl = "D+" + str(idx)
-                d_code = int(dc_arr[idx]) if (dc_arr and idx < len(dc_arr) and dc_arr[idx] is not None) else 0
+                d_cond = None
+                if h_time and h_wmo and h_lo and h_mi and h_hi:
+                    eff_sum = 0.0
+                    eff_cnt = 0
+                    max_precip = 0
+                    for hi_i in range(len(h_time)):
+                        ts_s = str(h_time[hi_i])
+                        if ts_s.startswith(dstr) and len(ts_s) >= 13:
+                            hr = int(ts_s[11:13])
+                            if 9 <= hr <= 17:
+                                wv = int(h_wmo[hi_i] or 0)
+                                if wv >= 51 and wv > max_precip:
+                                    max_precip = wv
+                                eff_sum += max(float(h_lo[hi_i] or 0), float(h_mi[hi_i] or 0) * 0.75, float(h_hi[hi_i] or 0) * 0.35)
+                                eff_cnt += 1
+                    if max_precip >= 51:
+                        d_cond = WMO_DESC.get(max_precip, "Rain")
+                    elif eff_cnt > 0:
+                        d_cond = eff_cloud_desc(eff_sum / eff_cnt, True)
+                if not d_cond:
+                    d_code = int(dc_arr[idx]) if (dc_arr and idx < len(dc_arr) and dc_arr[idx] is not None) else 0
+                    d_cond = WMO_DESC.get(d_code, "Clear")
                 fc_days.append({
                     "d": d_lbl,
                     "hi": str(int(round(hi_arr[idx]))),
                     "lo": str(int(round(lo_arr[idx]))),
-                    "cond": WMO_DESC.get(d_code, "Clear"),
+                    "cond": d_cond,
                 })
         weather_state["days"] = fc_days
         return True
     return False
+
+
+def fetch_weather():
+    if fetch_weather_nws():
+        return True
+    return fetch_weather_openmeteo()
 
 
 def format_commas(n):

@@ -233,29 +233,63 @@ class WeatherWidget {
 
     private function drawWeatherIconAt(cx:Number, cy:Number, cond:String, isDay:Boolean, s:Number):Void {
         var c:String = cond.toLowerCase();
-        if (c.indexOf("rain") >= 0 || c.indexOf("drizzle") >= 0 || c.indexOf("shower") >= 0 || c.indexOf("thunder") >= 0) {
+        var dx:Number;
+        var aIdx:Number;
+        if (c.indexOf("thunder") >= 0 || c.indexOf("storm") >= 0) {
+            drawCirclePoly(iconFillMc, cx, cy - 3 * s, 15 * s, 7 * s, 24, 0x7A90AC);
+            drawCirclePoly(iconFillMc, cx - 4 * s, cy - 7 * s, 8 * s, 6 * s, 20, 0x98AFC8);
+            iconFillMc.beginFill(0xFFD638, 100);
+            iconFillMc.moveTo(cx + 1 * s, cy + 2 * s);
+            iconFillMc.lineTo(cx - 4 * s, cy + 9 * s);
+            iconFillMc.lineTo(cx, cy + 9 * s);
+            iconFillMc.lineTo(cx - 3 * s, cy + 16 * s);
+            iconFillMc.lineTo(cx + 5 * s, cy + 7 * s);
+            iconFillMc.lineTo(cx + 1 * s, cy + 7 * s);
+            iconFillMc.lineTo(cx + 4 * s, cy + 2 * s);
+            iconFillMc.endFill();
+            iconLineMc.lineStyle(Math.max(2, Math.round(1.8 * s)), 0x5AB4FF, 100);
+            iconLineMc.moveTo(cx - 8 * s, cy + 7 * s); iconLineMc.lineTo(cx - 10 * s, cy + 13 * s);
+            iconLineMc.moveTo(cx + 8 * s, cy + 7 * s); iconLineMc.lineTo(cx + 6 * s, cy + 13 * s);
+        } else if (c.indexOf("snow") >= 0 || c.indexOf("sleet") >= 0 || c.indexOf("flurr") >= 0 || c.indexOf("freez") >= 0 || c.indexOf("blizzard") >= 0) {
+            drawCirclePoly(iconFillMc, cx, cy - 2 * s, 15 * s, 7 * s, 24, 0xC3D7EB);
+            drawCirclePoly(iconFillMc, cx - 4 * s, cy - 6 * s, 8 * s, 6 * s, 20, 0xDCEAF6);
+            drawCirclePoly(iconFillMc, cx - 7 * s, cy + 10 * s, 2.2 * s, 2.2 * s, 12, 0xEBF5FF);
+            drawCirclePoly(iconFillMc, cx, cy + 11 * s, 2.2 * s, 2.2 * s, 12, 0xEBF5FF);
+            drawCirclePoly(iconFillMc, cx + 7 * s, cy + 10 * s, 2.2 * s, 2.2 * s, 12, 0xEBF5FF);
+        } else if (c.indexOf("rain") >= 0 || c.indexOf("drizzle") >= 0 || c.indexOf("shower") >= 0) {
             drawCirclePoly(iconFillMc, cx, cy - 2 * s, 15 * s, 7 * s, 24, 0x96AFCD);
             drawCirclePoly(iconFillMc, cx - 4 * s, cy - 6 * s, 8 * s, 6 * s, 20, 0xB4CAE4);
             iconLineMc.lineStyle(Math.max(2, Math.round(2 * s)), 0x5AB4FF, 100);
-            var dx:Number;
             for (dx = -7; dx <= 7; dx += 7) {
                 iconLineMc.moveTo(cx + dx * s, cy + 7 * s);
                 iconLineMc.lineTo(cx + (dx - 3) * s, cy + 14 * s);
             }
-        } else if (c.indexOf("snow") >= 0) {
-            drawCirclePoly(iconFillMc, cx, cy - 2 * s, 15 * s, 7 * s, 24, 0xC3D7EB);
-            drawCirclePoly(iconFillMc, cx - 7 * s, cy + 10 * s, 2 * s, 2 * s, 12, 0xEBF5FF);
-            drawCirclePoly(iconFillMc, cx, cy + 10 * s, 2 * s, 2 * s, 12, 0xEBF5FF);
-            drawCirclePoly(iconFillMc, cx + 7 * s, cy + 10 * s, 2 * s, 2 * s, 12, 0xEBF5FF);
-        } else if (c.indexOf("partly") >= 0) {
-            drawCirclePoly(iconFillMc, cx + 6 * s, cy - 6 * s, 8 * s, 8 * s, 22, 0xFFCD41);
-            drawCirclePoly(iconFillMc, cx - 2 * s, cy + 2 * s, 14 * s, 7 * s, 24, 0xAFC3DC);
-            drawCirclePoly(iconFillMc, cx - 4 * s, cy - 3 * s, 8 * s, 6 * s, 20, 0xCDDCEE);
-        } else if (c.indexOf("cloud") >= 0 || c.indexOf("overcast") >= 0 || c.indexOf("fog") >= 0) {
+        } else if (c.indexOf("partly") >= 0 || c.indexOf("mostly sunny") >= 0 || c.indexOf("mostly clear") >= 0) {
+            if (isDay) {
+                drawCirclePoly(iconFillMc, cx + 6 * s, cy - 6 * s, 8.2 * s, 8.2 * s, 22, 0xFFCD41);
+                iconLineMc.lineStyle(Math.max(1, Math.round(1.6 * s)), 0xFFCD41, 100);
+                for (aIdx = 0; aIdx < 5; aIdx++) {
+                    var pa:Number = (-140 + aIdx * 45) * Math.PI / 180.0;
+                    iconLineMc.moveTo(cx + (6 + Math.cos(pa) * 9.5) * s, cy + (-6 + Math.sin(pa) * 9.5) * s);
+                    iconLineMc.lineTo(cx + (6 + Math.cos(pa) * 12.2) * s, cy + (-6 + Math.sin(pa) * 12.2) * s);
+                }
+            } else {
+                drawCirclePoly(iconFillMc, cx + 6 * s, cy - 6 * s, 7.5 * s, 7.5 * s, 20, 0xE1EBFF);
+                drawCirclePoly(iconFillMc, cx + 9 * s, cy - 9 * s, 6 * s, 6 * s, 18, 0x141C2A);
+            }
+            drawCirclePoly(iconFillMc, cx - 2 * s, cy + 3 * s, 14 * s, 7 * s, 24, 0xB8CDE4);
+            drawCirclePoly(iconFillMc, cx - 4 * s, cy - 2 * s, 8 * s, 6 * s, 20, 0xDAE8F6);
+        } else if (c.indexOf("cloud") >= 0 || c.indexOf("overcast") >= 0 || c.indexOf("fog") >= 0 || c.indexOf("haze") >= 0) {
             drawCirclePoly(iconFillMc, cx, cy + 2 * s, 16 * s, 8 * s, 24, 0xAFC3DC);
             drawCirclePoly(iconFillMc, cx - 2 * s, cy - 4 * s, 10 * s, 7 * s, 22, 0xCDDCEE);
         } else if (isDay) {
-            drawCirclePoly(iconFillMc, cx, cy, 11 * s, 11 * s, 28, 0xFFCD41);
+            drawCirclePoly(iconFillMc, cx, cy, 9.2 * s, 9.2 * s, 28, 0xFFCD41);
+            iconLineMc.lineStyle(Math.max(1, Math.round(1.8 * s)), 0xFFCD41, 100);
+            for (aIdx = 0; aIdx < 8; aIdx++) {
+                var sa:Number = (aIdx * 45) * Math.PI / 180.0;
+                iconLineMc.moveTo(cx + Math.cos(sa) * 11.2 * s, cy + Math.sin(sa) * 11.2 * s);
+                iconLineMc.lineTo(cx + Math.cos(sa) * 14.4 * s, cy + Math.sin(sa) * 14.4 * s);
+            }
         } else {
             drawCirclePoly(iconFillMc, cx, cy, 10 * s, 10 * s, 28, 0xE1EBFF);
             drawCirclePoly(iconFillMc, cx + 4 * s, cy - 4 * s, 8 * s, 8 * s, 24, 0x141C2A);

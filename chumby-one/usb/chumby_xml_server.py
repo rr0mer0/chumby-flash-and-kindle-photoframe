@@ -185,7 +185,7 @@ def render_profile_xml(channel_id):
             '      <widget id="{wid}">\n'
             '        <name>{name}</name>\n'
             '        <description>{desc}</description>\n'
-            '        <version>1.7</version>\n'
+            '        <version>1.8</version>\n'
             '        <mode mode="timeout" time="{time}"/>\n'
             '        <access sendable="false" access="publicplus" virtualable="true" deleteable="false"/>\n'
             '        <user username="chumby"/>\n'

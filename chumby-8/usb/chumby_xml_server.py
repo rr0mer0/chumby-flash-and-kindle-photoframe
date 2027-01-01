@@ -287,7 +287,7 @@ def render_xapi_profile_show(channel_id):
             '      <widget id="{wid}">\n'
             '        <name>{name}</name>\n'
             '        <description>{desc}</description>\n'
-            '        <version>2.11</version>\n'
+            '        <version>2.12</version>\n'
             '        <play mode="timeout" time="{time}"/>\n'
             '        <security approval="approved" access="publicplus" sendable="false" deleteable="false" virtualable="true" previewable="true"/>\n'
             '        <user id="{uid}" username="chumby">chumby</user>\n'
