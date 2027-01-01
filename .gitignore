@@ -1,0 +1,18 @@
+# Proprietary fonts (auto-copied from C:\Windows\Fonts\ at build time)
+**/fonts/*.ttf
+
+# Intermediate swfmill base builds
+**/base.swf
+**/radar_base.swf
+**/gehry_base.swf
+
+# Third-party SWFs & local backups/photos
+controlpanel.swf
+clockblock.swf
+industrious.swf
+backups/
+*.img
+*.img.gz
+kindle-photoframe/converted_photos/
+.DS_Store
+Thumbs.db

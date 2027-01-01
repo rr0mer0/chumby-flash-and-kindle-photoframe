@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="iso-8859-1" ?>
+<movie width="320" height="240" framerate="12" version="8" local-access="network">
+  <background color="#F2F4F8"/>
+  <frame>
+    <library>
+      <font id="ArialBold" name="ArialBold" import="fonts/arialbd.ttf"
+            glyphs="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz !@#$%^&amp;*()-_=+[]{};:',.&lt;&gt;/?"/>
+      <font id="ArialReg" name="ArialReg" import="fonts/arial.ttf"
+            glyphs="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz !@#$%^&amp;*()-_=+[]{};:',.&lt;&gt;/?"/>
+    </library>
+  </frame>
+</movie>

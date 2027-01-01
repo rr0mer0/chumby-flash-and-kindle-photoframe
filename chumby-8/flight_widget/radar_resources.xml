@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="iso-8859-1" ?>
+<movie width="800" height="600" framerate="6" version="8" local-access="network">
+  <background color="#0A0E14"/>
+  <frame>
+    <library>
+      <font id="ArialBold" name="ArialBold" import="fonts/arialbd.ttf"
+            glyphs="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz !@#$%^&amp;*()-_=+[]{};:',.&lt;&gt;/?|"/>
+      <font id="ArialReg" name="ArialReg" import="fonts/arial.ttf"
+            glyphs="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz !@#$%^&amp;*()-_=+[]{};:',.&lt;&gt;/?|"/>
+      <clip id="basemap" import="radar_assets/map_cache_20.jpg"/>
+    </library>
+  </frame>
+</movie>

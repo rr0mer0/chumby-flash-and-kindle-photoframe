@@ -1,0 +1,13 @@
+#!/bin/sh
+# /mnt/usb/debugchumbyearly - Runs in rcS.background BEFORE /psp/rfs1/userhook2
+# Temporarily shadows /psp/rfs1/userhook2 in RAM only (zero flash writes) so
+# stock Control Panel stays active while this USB drive is plugged in.
+# IMPORTANT: Must keep Unix LF line endings (no CRLF).
+
+if [ -f /psp/rfs1/userhook2 ]; then
+  printf '#!/bin/sh\n# Temporarily shadowed in RAM by /mnt/usb/debugchumbyearly\nexit 0\n' > /tmp/noop_userhook2
+  chmod +x /tmp/noop_userhook2
+  mountpoint -q /psp/rfs1/userhook2 2>/dev/null || mount --bind /tmp/noop_userhook2 /psp/rfs1/userhook2
+  echo "[$(date '+%H:%M:%S')] Shadowed /psp/rfs1/userhook2 in RAM" >> /tmp/debugchumby.log
+fi
+exit 0

@@ -1,0 +1,40 @@
+# Kindle Wireless Dock Photo Frame Configuration
+# Edit this file in Notepad whenever the Kindle is plugged into your PC.
+# Changes take effect automatically the next time you dock the Kindle.
+
+# Set to 1 to enable photo-frame mode, or 0 to disable completely
+ENABLED=1
+
+# Minutes between automatic photo changes during active hours
+INTERVAL_MINUTES=30
+
+# Active days of the week: 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday, 7=Sunday
+ACTIVE_DAYS=1,2,3,4,5
+
+# Active schedule window in 24-hour HH:MM format (uses the Kindle's local time)
+START_TIME=07:00
+END_TIME=15:00
+
+# Photo order: "shuffle" (random order, shows all before repeating) or "sorted" (alphabetical)
+ORDER=shuffle
+
+# Background color behind photos that don't match the 3:4 screen aspect ratio: WHITE or BLACK
+BACKGROUND=WHITE
+
+# Turn frontlight completely off while in photo-frame mode (1 = off, 0 = keep current brightness)
+FRONTLIGHT_OFF=1
+
+# Behavior while docked OUTSIDE active hours (e.g. after 3 PM or on weekends):
+#   tap    = stop auto-rotating, but keep tap left/right working to browse photos manually
+#   hold   = display a static photo and let the Kindle deep-sleep until the next active window
+#   normal = exit photo-frame mode back to normal Kindle lockscreen/sleep
+OUTSIDE_SCHEDULE=tap
+
+# 1 = trigger ONLY on the wireless charging dock (recommended; ignores USB-C cable)
+# 0 = trigger on any charger (wireless or USB wall charger)
+WIRELESS_ONLY=1
+
+# Battery health: pause wireless charging once battery reaches this percentage (uses PMIC power-path bypass)
+# Resumes charging if battery drops 10% below the limit, and always re-enables charging when lifted off the dock.
+# Set to 0 or 100 to disable the limit and charge normally to 100%.
+MAX_BATTERY_PERCENT=80

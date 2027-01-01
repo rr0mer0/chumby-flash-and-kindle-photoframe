@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="iso-8859-1" ?>
+<movie width="320" height="240" framerate="4" version="8" local-access="network">
+  <background color="#0E1010"/>
+  <frame>
+    <library>
+      <font id="ArialBold" name="ArialBold" import="fonts/arialbd.ttf"
+            glyphs="ABCDEFGHIJKLMNOPQRSTUVWXYZ "/>
+      <clip id="dig_0" import="gehry_assets/dig_0.png"/>
+      <clip id="dig_1" import="gehry_assets/dig_1.png"/>
+      <clip id="dig_2" import="gehry_assets/dig_2.png"/>
+      <clip id="dig_3" import="gehry_assets/dig_3.png"/>
+      <clip id="dig_4" import="gehry_assets/dig_4.png"/>
+      <clip id="dig_5" import="gehry_assets/dig_5.png"/>
+      <clip id="dig_6" import="gehry_assets/dig_6.png"/>
+      <clip id="dig_7" import="gehry_assets/dig_7.png"/>
+      <clip id="dig_8" import="gehry_assets/dig_8.png"/>
+      <clip id="dig_9" import="gehry_assets/dig_9.png"/>
+      <clip id="word_half" import="gehry_assets/word_half.png"/>
+      <clip id="word_til" import="gehry_assets/word_til.png"/>
+      <clip id="word_past" import="gehry_assets/word_past.png"/>
+      <clip id="word_noon" import="gehry_assets/word_noon.png"/>
+      <clip id="word_midnight" import="gehry_assets/word_midnight.png"/>
+      <clip id="word_oclock" import="gehry_assets/word_oclock.png"/>
+    </library>
+  </frame>
+</movie>

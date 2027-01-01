@@ -1,0 +1,113 @@
+#!/bin/sh
+# /psp/rfs1/userhook2 - Internal storage bootstrap for Chumby One Flash Lite 3.1 Widget Suite
+# Runs in rcS.background right before start_control_panel.
+# Redirects xml.chumby.com -> 127.0.0.1 in RAM (leaving /psp/hosts intact on flash),
+# starts local multi-channel XML server (:80), BusyBox httpd (:8080), and ADS-B/Weather bridge.
+# IMPORTANT: Must keep Unix LF line endings (no CRLF).
+
+LOG="/tmp/userhook2.log"
+ASSET_DIR="/mnt/storage/chumby_widgets"
+WWW_DIR="/tmp/www"
+DEB_DIR="/mnt/storage/deb"
+
+log() {
+  echo "[$(date '+%H:%M:%S')] $*" >> "$LOG"
+}
+
+log "=== internal userhook2 starting ==="
+
+# 1. Start SSH for management/debugging (if not already running)
+if ! pidof sshd >/dev/null 2>&1; then
+  /usr/chumby/scripts/start_sshd.sh >/dev/null 2>&1 \
+    || /sbin/sshd >/dev/null 2>&1 \
+    || /usr/sbin/dropbear >/dev/null 2>&1
+  log "SSH start attempted"
+fi
+
+# 2. Prepare local HTTP root in RAM (/tmp/www) for SWF widgets, thumbnails, and live XML feed
+mkdir -p "$WWW_DIR"
+
+cat > "$WWW_DIR/crossdomain.xml" <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE cross-domain-policy SYSTEM "http://www.adobe.com/xml/dtds/cross-domain-policy.dtd">
+<cross-domain-policy>
+  <site-control permitted-cross-domain-policies="all"/>
+  <allow-access-from domain="*" to-ports="*"/>
+</cross-domain-policy>
+EOF
+
+cat > "$WWW_DIR/flight.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<flights ts="0" count="0" temp="--" cond="Starting bridge..." hilo="" wind="" hum="" isday="1">
+</flights>
+EOF
+
+if [ -d "$ASSET_DIR" ]; then
+  cp "$ASSET_DIR"/*.swf "$ASSET_DIR"/*.jpg "$WWW_DIR/" 2>/dev/null
+  log "Copied widgets and thumbnails from $ASSET_DIR into $WWW_DIR"
+else
+  log "ERROR: $ASSET_DIR not found"
+fi
+
+# Start BusyBox httpd on port 8080 serving /tmp/www
+if ! ps | grep -v grep | grep -q "httpd -p 8080"; then
+  /usr/sbin/httpd -p 8080 -h "$WWW_DIR"
+  log "Started /usr/sbin/httpd -p 8080 -h $WWW_DIR"
+fi
+
+# 3. Bind-mount Debian Wheezy chroot dirs, redirect xml.chumby.com -> 127.0.0.1 in RAM,
+#    and start local xml.chumby.com server (:80) + background ADS-B/Weather bridge
+if [ -d "$DEB_DIR" ]; then
+  for d in dev proc sys tmp; do
+    mountpoint -q "$DEB_DIR/$d" 2>/dev/null || mount --bind "/$d" "$DEB_DIR/$d"
+  done
+
+  if [ ! -e "$DEB_DIR/etc/resolv.conf" ] && [ -f /tmp/resolv.conf ]; then
+    ln -sf /tmp/resolv.conf "$DEB_DIR/etc/resolv.conf" 2>/dev/null
+  fi
+
+  if [ -f "$ASSET_DIR/chumby_xml_server.py" ]; then
+    printf '127.0.0.1 localhost.localdomain localhost xml.chumby.com\n' > /tmp/hosts
+    grep -q ' /psp/hosts ' /proc/mounts || mount --bind /tmp/hosts /psp/hosts
+    log "Redirected xml.chumby.com -> 127.0.0.1 in RAM"
+
+    for p in $(ps | grep '/usr/sbin/httpd -h /www' | grep -v grep | awk '{print $1}'); do
+      kill "$p" 2>/dev/null
+    done
+    sleep 1
+
+    cp "$ASSET_DIR/chumby_xml_server.py" /tmp/chumby_xml_server.py
+    chroot "$DEB_DIR" /usr/bin/python2.7 /tmp/chumby_xml_server.py </dev/null >/tmp/xml_server.log 2>&1 &
+    log "Started chumby_xml_server.py on port 80 (PID $!)"
+
+    # Wait synchronously until local xml.chumby.com:80 is actually answering HTTP 200
+    # before letting rcS.background launch start_control_panel (prevents Not Authorized race).
+    READY=0
+    i=0
+    while [ "$i" -lt 25 ]; do
+      i=$((i + 1))
+      if wget -q -O /dev/null "http://xml.chumby.com/crossdomain.xml" 2>/dev/null; then
+        READY=1
+        break
+      fi
+      sleep 1
+    done
+    log "Local xml.chumby.com readiness check: ready=$READY (${i}s)"
+  fi
+
+  (
+    sleep 12
+    if [ -f "$ASSET_DIR/flight_bridge.py" ]; then
+      cp "$ASSET_DIR/flight_bridge.py" /tmp/flight_bridge.py
+      chroot "$DEB_DIR" /usr/bin/python2.7 /tmp/flight_bridge.py </dev/null >/tmp/flight_bridge.log 2>&1 &
+      log "Started flight_bridge.py in Debian chroot (PID $!)"
+    else
+      log "ERROR: $ASSET_DIR/flight_bridge.py not found"
+    fi
+  ) </dev/null >/dev/null 2>&1 &
+else
+  log "ERROR: Debian chroot $DEB_DIR not found"
+fi
+
+log "=== internal userhook2 handoff complete ==="
+exit 0

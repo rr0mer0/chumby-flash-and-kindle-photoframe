@@ -1,0 +1,109 @@
+#!/bin/sh
+# /mnt/usb/debugchumby - Zero-persistence USB bootstrap for Chumby One
+# Runs in rcS.background right before start_control_panel.
+# Redirects xml.chumby.com -> 127.0.0.1 in RAM only (zero writes to /psp) so
+# local chumby_xml_server.py serves custom multi-channel rotation cleanly,
+# completely bypassing Chumby.com's default Unsubscribed Clock.
+# IMPORTANT: Must keep Unix LF line endings (no CRLF).
+
+LOG="/tmp/debugchumby.log"
+USB_DIR="/mnt/usb"
+WWW_DIR="/tmp/www"
+DEB_DIR="/mnt/storage/deb"
+
+log() {
+  echo "[$(date '+%H:%M:%S')] $*" >> "$LOG"
+}
+
+log "=== debugchumby starting ==="
+
+# 1. Start SSH for debugging (if not already running)
+if ! pidof sshd >/dev/null 2>&1; then
+  /usr/chumby/scripts/start_sshd.sh >/dev/null 2>&1 \
+    || /sbin/sshd >/dev/null 2>&1 \
+    || /usr/sbin/dropbear >/dev/null 2>&1
+  log "SSH start attempted"
+fi
+
+# 2. Belt-and-suspenders: ensure /psp/rfs1/userhook2 is shadowed in RAM
+if [ -f /psp/rfs1/userhook2 ]; then
+  if ! mountpoint -q /psp/rfs1/userhook2 2>/dev/null; then
+    printf '#!/bin/sh\nexit 0\n' > /tmp/noop_userhook2
+    chmod +x /tmp/noop_userhook2
+    mount --bind /tmp/noop_userhook2 /psp/rfs1/userhook2
+    log "Shadowed /psp/rfs1/userhook2 in RAM"
+  fi
+fi
+
+# 3. Prepare local HTTP root in RAM (/tmp/www) for SWF widgets + live XML feed
+mkdir -p "$WWW_DIR"
+
+cat > "$WWW_DIR/crossdomain.xml" <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE cross-domain-policy SYSTEM "http://www.adobe.com/xml/dtds/cross-domain-policy.dtd">
+<cross-domain-policy>
+  <site-control permitted-cross-domain-policies="all"/>
+  <allow-access-from domain="*" to-ports="*"/>
+</cross-domain-policy>
+EOF
+
+cat > "$WWW_DIR/flight.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<flights ts="0" count="0" temp="--" cond="Starting bridge..." hilo="" wind="" hum="" isday="1">
+</flights>
+EOF
+
+# Copy all .swf widgets and .jpg thumbnails into RAM www root so Flash Lite loads same-origin HTTP on :8080
+cp "$USB_DIR"/*.swf "$USB_DIR"/*.jpg "$WWW_DIR/" 2>/dev/null
+
+# Start BusyBox httpd on port 8080 serving /tmp/www
+if ! ps | grep -v grep | grep -q "httpd -p 8080"; then
+  /usr/sbin/httpd -p 8080 -h "$WWW_DIR"
+  log "Started /usr/sbin/httpd -p 8080 -h $WWW_DIR"
+fi
+
+# 4. Bind-mount Debian chroot dirs & launch local xml.chumby.com server (port 80)
+#    plus redirect xml.chumby.com -> 127.0.0.1 in RAM (/psp/hosts untouched on flash!)
+if [ -d "$DEB_DIR" ]; then
+  for d in dev proc sys tmp; do
+    mountpoint -q "$DEB_DIR/$d" 2>/dev/null || mount --bind "/$d" "$DEB_DIR/$d"
+  done
+
+  if [ ! -e "$DEB_DIR/etc/resolv.conf" ] && [ -f /tmp/resolv.conf ]; then
+    ln -sf /tmp/resolv.conf "$DEB_DIR/etc/resolv.conf" 2>/dev/null
+  fi
+
+  if [ -f "$USB_DIR/chumby_xml_server.py" ]; then
+    # Redirect xml.chumby.com -> 127.0.0.1 in RAM (leaves www.chumby.com live for download_cp)
+    printf '127.0.0.1 localhost.localdomain localhost xml.chumby.com\n' > /tmp/hosts
+    mountpoint -q /psp/hosts 2>/dev/null || mount --bind /tmp/hosts /psp/hosts
+    log "Redirected xml.chumby.com -> 127.0.0.1 in RAM"
+
+    # Free port 80 from stock /usr/sbin/httpd -h /www (keep :8080 httpd running!)
+    for p in $(ps | grep '/usr/sbin/httpd -h /www' | grep -v grep | awk '{print $1}'); do
+      kill "$p" 2>/dev/null
+    done
+    sleep 1
+
+    cp "$USB_DIR/chumby_xml_server.py" /tmp/chumby_xml_server.py
+    chroot "$DEB_DIR" /usr/bin/python2.7 /tmp/chumby_xml_server.py </dev/null >/tmp/xml_server.log 2>&1 &
+    log "Started chumby_xml_server.py on port 80 (PID $!)"
+  fi
+
+  # 5. Launch background Python ADS-B + Weather bridge without blocking boot
+  (
+    sleep 2
+    if [ -f "$USB_DIR/flight_bridge.py" ]; then
+      cp "$USB_DIR/flight_bridge.py" /tmp/flight_bridge.py
+      chroot "$DEB_DIR" /usr/bin/python2.7 /tmp/flight_bridge.py </dev/null >/tmp/flight_bridge.log 2>&1 &
+      log "Started flight_bridge.py in Debian chroot (PID $!)"
+    else
+      log "ERROR: $USB_DIR/flight_bridge.py not found"
+    fi
+  ) </dev/null >/dev/null 2>&1 &
+else
+  log "ERROR: Debian chroot $DEB_DIR not found"
+fi
+
+log "=== debugchumby handoff complete ==="
+exit 0

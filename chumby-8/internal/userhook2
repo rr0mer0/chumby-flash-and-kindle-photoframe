@@ -1,0 +1,122 @@
+#!/bin/sh
+# /psp/rfs1/userhook2 - Internal storage bootstrap for Chumby 8 Flash 4.0.2 Widget Suite
+# IMPORTANT: Chumby 8's /etc/init.d/rcS.background dot-sources run_hook scripts (". /psp/rfs1/userhook2").
+# Wrapping the entire body in a subshell ( ... ) guarantees local variables and exit codes
+# NEVER leak into or terminate rcS.background before start_control_panel launches!
+# IMPORTANT: Must keep strict Unix LF line endings (CR=0, no BOM).
+
+(
+  LOG="/tmp/userhook2.log"
+  ASSET_DIR="/mnt/storage/chumby_widgets"
+  WWW_DIR="/tmp/www"
+  DEB_DIR="/mnt/storage/deb"
+
+  log() {
+    echo "[$(date '+%H:%M:%S')] $*" >> "$LOG"
+  }
+
+  log "=== Chumby 8 internal userhook2 starting ==="
+
+  # 1. Ensure SSH is running for management/debugging
+  if ! pidof sshd >/dev/null 2>&1; then
+    /usr/chumby/scripts/start_sshd.sh >/dev/null 2>&1 \
+      || /sbin/sshd >/dev/null 2>&1
+    log "SSH start attempted"
+  fi
+
+  # 2. Prepare local HTTP root in RAM (/tmp/www) for SWF widgets, thumbnails, controlpanel.swf, and live XML feed
+  mkdir -p "$WWW_DIR"
+
+  cat > "$WWW_DIR/crossdomain.xml" <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE cross-domain-policy SYSTEM "http://www.adobe.com/xml/dtds/cross-domain-policy.dtd">
+<cross-domain-policy>
+  <site-control permitted-cross-domain-policies="all"/>
+  <allow-access-from domain="*" to-ports="*"/>
+</cross-domain-policy>
+EOF
+
+  cat > "$WWW_DIR/flight.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<flights ts="0" count="0" temp="--" cond="Starting bridge..." hilo="" wind="" hum="" isday="1">
+</flights>
+EOF
+
+  if [ -d "$ASSET_DIR" ]; then
+    cp "$ASSET_DIR"/*.swf "$ASSET_DIR"/*.jpg "$WWW_DIR/" 2>/dev/null
+    log "Copied widgets, controlpanel.swf, and thumbnails from $ASSET_DIR into $WWW_DIR"
+  else
+    log "ERROR: $ASSET_DIR not found"
+  fi
+
+  # Start BusyBox httpd on port 8080 serving /tmp/www
+  if ! ps | grep -v grep | grep -q "httpd -p 8080"; then
+    /usr/sbin/httpd -p 8080 -h "$WWW_DIR"
+    log "Started /usr/sbin/httpd -p 8080 -h $WWW_DIR"
+  fi
+
+  # 3. Bind-mount Debian Wheezy chroot dirs, redirect www.chumby.com & xml.chumby.com -> 127.0.0.1 in RAM,
+  #    and start local Control Panel 5.0 XAPI server (:80) + background ADS-B/Weather bridge
+  if [ -d "$DEB_DIR" ]; then
+    for d in dev proc sys tmp; do
+      mkdir -p "$DEB_DIR/$d"
+      grep -q " $DEB_DIR/$d " /proc/mounts || mount --bind "/$d" "$DEB_DIR/$d"
+    done
+
+    rm -f "$DEB_DIR/etc/resolv.conf"
+    if [ -f /etc/resolv.conf ]; then
+      cp /etc/resolv.conf "$DEB_DIR/etc/resolv.conf" 2>/dev/null
+    elif [ -f /tmp/resolv.conf ]; then
+      cp /tmp/resolv.conf "$DEB_DIR/etc/resolv.conf" 2>/dev/null
+    fi
+
+    if [ -f "$ASSET_DIR/chumby_xml_server.py" ]; then
+      # Use /tmp/chumby_hosts (NOT /tmp/hosts) so /usr/chumby/scripts/hosts-update cron never clobbers it!
+      # Leaves /psp/hosts untouched on flash, and leaves ping.chumby.com & music.chumby.com live!
+      printf '127.0.0.1 localhost.localdomain localhost www.chumby.com xml.chumby.com\n' > /tmp/chumby_hosts
+      grep -q ' /psp/hosts ' /proc/mounts && umount /psp/hosts 2>/dev/null
+      mount --bind /tmp/chumby_hosts /psp/hosts
+      log "Redirected www.chumby.com & xml.chumby.com -> 127.0.0.1 in RAM"
+
+      # Free port 80 from stock /usr/sbin/httpd -h /www (keep :8080 httpd running!)
+      for p in $(ps | grep '/usr/sbin/httpd -h /www' | grep -v grep | awk '{print $1}'); do
+        kill "$p" 2>/dev/null
+      done
+      sleep 1
+
+      cp "$ASSET_DIR/chumby_xml_server.py" /tmp/chumby_xml_server.py
+      /usr/sbin/chroot "$DEB_DIR" /usr/bin/python2.7 /tmp/chumby_xml_server.py </dev/null >/tmp/xml_server.log 2>&1 &
+      log "Started chumby_xml_server.py on port 80 (PID $!)"
+
+      # Wait synchronously until local www.chumby.com:80 answers HTTP 200
+      # so download_cp and controlpanel.swf never race /xml/controlpanel or /xapis/device/authorize on boot
+      READY=0
+      i=0
+      while [ "$i" -lt 25 ]; do
+        i=$((i + 1))
+        if wget -q -O /dev/null "http://www.chumby.com/crossdomain.xml" 2>/dev/null; then
+          READY=1
+          break
+        fi
+        sleep 1
+      done
+      log "Local www.chumby.com readiness check: ready=$READY (${i}s)"
+    fi
+
+    # Launch background ADS-B + Weather bridge after 12s delay (avoids boot I/O contention)
+    (
+      sleep 12
+      if [ -f "$ASSET_DIR/flight_bridge.py" ]; then
+        cp "$ASSET_DIR/flight_bridge.py" /tmp/flight_bridge.py
+        /usr/sbin/chroot "$DEB_DIR" /usr/bin/python2.7 /tmp/flight_bridge.py </dev/null >/tmp/flight_bridge.log 2>&1 &
+        log "Started flight_bridge.py in Debian chroot (PID $!)"
+      else
+        log "ERROR: $ASSET_DIR/flight_bridge.py not found"
+      fi
+    ) </dev/null >/dev/null 2>&1 &
+  else
+    log "ERROR: Debian chroot $DEB_DIR not found"
+  fi
+
+  log "=== Chumby 8 internal userhook2 handoff complete ==="
+)
