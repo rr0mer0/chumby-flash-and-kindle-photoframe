@@ -33,6 +33,7 @@ class LedWallWidget {
     private var destroyed:Boolean;
     private var lastTs:String;
     private var lastRenderKey:String;
+    private var lastEmblemKey:String;
 
     public static function main(mc:MovieClip):Void {
         var app:LedWallWidget = new LedWallWidget(mc);
@@ -53,6 +54,7 @@ class LedWallWidget {
         this.destroyed = false;
         this.lastTs = "";
         this.lastRenderKey = "";
+        this.lastEmblemKey = "";
 
         if (_root.dataUrl != undefined && String(_root.dataUrl).length > 0) {
             this.dataUrl = String(_root.dataUrl);
@@ -209,6 +211,8 @@ class LedWallWidget {
         var dotH:Number = Math.max(3, pitchY - 2);
         var cx:Number = x;
         var i:Number;
+        // Single batched fill for all disjoint LED squares (cuts ~900 Flash fill objects to ~8!)
+        dotsMc.beginFill(color, 100);
         for (i = 0; i < u.length; i++) {
             var ch:String = u.charAt(i);
             var rows:Array = glyphs[ch];
@@ -222,13 +226,18 @@ class LedWallWidget {
                         var px:Number = cx + c * pitchX;
                         var py:Number = y + r * pitchY;
                         if (px < STAGE_W - 14 && py < STAGE_H - 14) {
-                            drawRect(dotsMc, px, py, dotW, dotH, color, 100);
+                            dotsMc.moveTo(px, py);
+                            dotsMc.lineTo(px + dotW, py);
+                            dotsMc.lineTo(px + dotW, py + dotH);
+                            dotsMc.lineTo(px, py + dotH);
+                            dotsMc.lineTo(px, py);
                         }
                     }
                 }
             }
             cx += ((ch == " ") ? 3 : (5 + gapCols)) * pitchX;
         }
+        dotsMc.endFill();
     }
 
     private function drawAirlineEmblem(x:Number, y:Number, size:Number, ac:Object):Void {
@@ -315,19 +324,30 @@ class LedWallWidget {
         render();
     }
 
+    private function formatClock():String {
+        var d:Date = new Date();
+        var h:Number = d.getHours();
+        var m:Number = d.getMinutes();
+        var ampm:String = (h >= 12) ? "PM" : "AM";
+        var h12:Number = h % 12;
+        if (h12 == 0) h12 = 12;
+        var mStr:String = (m < 10) ? ("0" + m) : String(m);
+        return h12 + ":" + mStr + " " + ampm;
+    }
+
     private function render():Void {
         if (destroyed) return;
         var now:Number = (new Date()).getTime();
         var isLive:Boolean = hasConnected && ((now - lastOkMs) < 12000);
         var statusTxt:String = isLive ? ("LIVE (" + flights.length + " AC)") : "CONNECTING...";
-        tfFooter.text = statusTxt + "  |  " + wTemp + "F " + wCond + "  |  TAP LEFT/RIGHT: CYCLE";
+        tfFooter.text = statusTxt + "  |  " + wTemp + "F " + wCond + "  |  " + formatClock();
 
-        var rKey:String = lastTs + "|" + selectedIdx + "|" + flights.length + "|" + (isLive ? "1" : "0") + "|" + wTemp;
-        if (rKey == lastRenderKey) return;
-        lastRenderKey = rKey;
-
-        dotsMc.clear();
         if (flights.length == 0) {
+            var emptyKey:String = "EMPTY|" + (hasConnected ? "1" : "0");
+            if (emptyKey == lastRenderKey) return;
+            lastRenderKey = emptyKey;
+            lastEmblemKey = "";
+            dotsMc.clear();
             emblemMc.removeMovieClip();
             emblemMc = rootMc.createEmptyMovieClip("emblemMc", 3);
             tfOrigCity.text = "";
@@ -341,21 +361,11 @@ class LedWallWidget {
         if (selectedIdx >= maxCount) selectedIdx = 0;
         var ac:Object = flights[selectedIdx];
 
-        drawAirlineEmblem(26, 26, 224, ac);
-
         var alParts:Array = ac.airline.split(" ");
         var title:String = (alParts.length > 0 && alParts[0].length > 0) ? alParts[0].substr(0, 10) : ac.cs.substr(0, 10);
         var routeStr:String = (ac.orig.length > 0 && ac.dest.length > 0 && ac.orig != "..." && ac.dest != "...") ? (ac.orig + "-" + ac.dest) : "IN FLIGHT";
         var model:String = (ac.type.length > 0) ? ac.type.substr(0, 4) : (ac.heli ? "HELI" : "ACFT");
 
-        drawLedText(278, 26, title, 0xF5F8FF, 8, 8, 1);
-        drawLedText(278, 96, routeStr.substr(0, 10), 0xF5F8FF, 8, 8, 1);
-        tfOrigCity.text = (ac.ocity.length > 0) ? ac.ocity.substr(0, 14) : "Local";
-        tfDestCity.text = (ac.dcity.length > 0) ? ac.dcity.substr(0, 14) : "Flight";
-        drawLedText(278, 202, model, 0xF5F8FF, 6, 8, 1);
-        drawLedText(466, 202, ac.cs.substr(0, 7), 0xFFCD41, 6, 8, 1);
-
-        // Bottom 2x2 dot-matrix telemetry grid
         var altK:String;
         if (ac.altft >= 1000) {
             var tenths:Number = Math.round(ac.altft / 100.0);
@@ -365,8 +375,26 @@ class LedWallWidget {
         }
         var vrFps:Number = Math.round(ac.vrate / 60.0);
         var vrStr:String = (vrFps > 0) ? ("+" + vrFps + " FT/S") : (vrFps + " FT/S");
-
         var dstStr:String = "DST:" + ac.distmi + " MI" + ((ac.bear.length > 0) ? (" " + ac.bear) : "");
+
+        var rKey:String = title + "|" + routeStr + "|" + model + "|" + ac.cs + "|" + altK + "|" + ac.spd + "|" + dstStr + "|" + vrStr + "|" + selectedIdx + "|" + maxCount;
+        if (rKey == lastRenderKey) return;
+        lastRenderKey = rKey;
+
+        var eKey:String = ac.cs.substr(0, 3) + "|" + ac.airline + "|" + ac.type + "|" + ac.cat + "|" + (ac.heli ? "1" : "0") + "|" + (ac.med ? "1" : "0");
+        if (eKey != lastEmblemKey) {
+            lastEmblemKey = eKey;
+            drawAirlineEmblem(26, 26, 224, ac);
+        }
+
+        dotsMc.clear();
+        drawLedText(278, 26, title, 0xF5F8FF, 8, 8, 1);
+        drawLedText(278, 96, routeStr.substr(0, 10), 0xF5F8FF, 8, 8, 1);
+        tfOrigCity.text = (ac.ocity.length > 0) ? ac.ocity.substr(0, 14) : "Local";
+        tfDestCity.text = (ac.dcity.length > 0) ? ac.dcity.substr(0, 14) : "Flight";
+        drawLedText(278, 202, model, 0xF5F8FF, 6, 8, 1);
+        drawLedText(466, 202, ac.cs.substr(0, 7), 0xFFCD41, 6, 8, 1);
+
         drawLedText(26,  312, "ALT:" + altK, 0xF5F8FF, 5, 8, 1);
         drawLedText(434, 312, "SPD:" + ac.spd, 0xF5F8FF, 5, 8, 1);
         drawLedText(26,  420, dstStr, 0xF5F8FF, 5, 8, 1);

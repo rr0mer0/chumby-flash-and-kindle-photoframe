@@ -348,8 +348,8 @@ class AirlineLogos {
         // 1. Outer horizon silhouette arc as clipped white ribbon
         var outerPts:Array = [];
         var i:Number;
-        for (i = 0; i <= 48; i++) {
-            var a:Number = (-115.0 + (i / 48.0) * 145.0) * Math.PI / 180.0;
+        for (i = 0; i <= 30; i++) {
+            var a:Number = (-115.0 + (i / 30.0) * 145.0) * Math.PI / 180.0;
             outerPts.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]);
         }
         drawClippedRibbon(mc, outerPts, 1.55);
@@ -362,8 +362,8 @@ class AirlineLogos {
             var st:Number = Math.sin(th);
             var ct:Number = Math.cos(th);
             var seg:Array = [];
-            for (i = 0; i <= 64; i++) {
-                var phi:Number = (i / 64.0) * 2.0 * Math.PI;
+            for (i = 0; i <= 36; i++) {
+                var phi:Number = (i / 36.0) * 2.0 * Math.PI;
                 var sp:Number = Math.sin(phi);
                 var cp:Number = Math.cos(phi);
                 var x3:Number = ct * px + st * (cp * ux + sp * vx);

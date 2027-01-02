@@ -113,6 +113,12 @@ EOF
       else
         log "ERROR: $ASSET_DIR/flight_bridge.py not found"
       fi
+      if [ -f "$ASSET_DIR/c8_watchdog.sh" ]; then
+        cp "$ASSET_DIR/c8_watchdog.sh" /tmp/c8_watchdog.sh
+        chmod 755 /tmp/c8_watchdog.sh
+        /bin/sh /tmp/c8_watchdog.sh </dev/null >/dev/null 2>&1 &
+        log "Started c8_watchdog.sh (PID $!)"
+      fi
     ) </dev/null >/dev/null 2>&1 &
   else
     log "ERROR: Debian chroot $DEB_DIR not found"

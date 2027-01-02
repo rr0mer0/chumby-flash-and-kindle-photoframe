@@ -580,8 +580,8 @@ def eff_cloud_desc(eff, is_day=True):
 def fetch_weather_nws():
     host = "api" + DOT + "weather" + DOT + "gov"
     nws_ua = "ChumbyWeather/1.0 (denver-co)"
-    raw_fc = curl_get("https://" + host + "/gridpoints/BOU/66,90/forecast", timeout=8, ua=nws_ua)
-    raw_hr = curl_get("https://" + host + "/gridpoints/BOU/66,90/forecast/hourly", timeout=8, ua=nws_ua)
+    raw_fc = curl_get("https://" + host + "/gridpoints/BOU/63,62/forecast", timeout=8, ua=nws_ua)
+    raw_hr = curl_get("https://" + host + "/gridpoints/BOU/63,62/forecast/hourly", timeout=8, ua=nws_ua)
     if not raw_fc or not raw_hr:
         return False
     try:
